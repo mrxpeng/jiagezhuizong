@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>实时报价看板（纯前端 / 手机App风格）</title>
+
+  <!-- 10分钟刷新一次：600秒 -->
+  <meta http-equiv="refresh" content="600" />
+
+  <style>
+    :root{
+      --bg:#0b0f17; --card:#101826; --bd:rgba(255,255,255,.10);
+      --tx:rgba(255,255,255,.92); --mut:rgba(255,255,255,.70);
+      --chip:rgba(255,255,255,.08);
+      --good:#45d483; --warn:#ffce5c; --bad:#ff6b6b;
+      --shadow: 0 10px 30px rgba(0,0,0,.35);
+      --radius:16px;
+    }
+    *{ box-sizing:border-box; }
+    body{
+      margin:0; background:var(--bg); color:var(--tx);
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    }
+
+    /* 顶部固定栏 */
+    header{
+      position:sticky; top:0; z-index:50;
+      padding:14px 12px 10px;
+      background: linear-gradient(to bottom, rgba(11,15,23,.96), rgba(11,15,23,.84));
+      backdrop-filter: blur(10px);
+      border-bottom:1px solid var(--bd);
+    }
+    .toprow{
+      display:flex; align-items:center; justify-content:space-between; gap:10px;
+      max-width:580px; margin:0 auto;
+    }
+    h1{ margin:0; font-size:16px; font-weight:750; letter-spacing:.2px; }
+    .actions{ display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+    button{
+      appearance:none; border:1px solid var(--bd); background:transparent; color:var(--tx);
+      border-radius:12px; padding:9px 10px; font-size:12px; line-height:1;
+    }
+    button:active{ transform: translateY(1px); }
+
+    .meta{
+      max-width:580px; margin:10px auto 0;
+      display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+      font-size:12px; color:var(--mut);
+    }
+    .chip{
+      display:inline-flex; align-items:center; gap:6px;
+      padding:6px 10px; border:1px solid var(--bd); border-radius:999px;
+      background: var(--chip);
+      white-space:nowrap;
+    }
+    .dot{ width:8px; height:8px; border-radius:50%; background:var(--warn); }
+    .dot.good{ background:var(--good); }
+    .dot.bad{ background:var(--bad); }
+
+    .wrap{
+      padding:12px 12px 20px;
+      max-width:580px; margin:0 auto;
+    }
+
+    /* 折叠分组 */
+    details{
+      background:var(--card);
+      border:1px solid var(--bd);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow:hidden;
+      margin:10px 0;
+    }
+    summary{
+      list-style:none; cursor:pointer;
+      padding:12px 12px;
+      display:flex; align-items:center; justify-content:space-between; gap:10px;
+      user-select:none;
+      border-bottom:1px solid var(--bd);
+    }
+    summary::-webkit-details-marker{ display:none; }
+    .groupTitle{
+      display:flex; align-items:center; gap:10px;
+      font-size:13px; font-weight:700;
+    }
+    .badge{
+      font-size:11px; color:var(--mut);
+      border:1px solid var(--bd);
+      background:rgba(255,255,255,.05);
+      padding:3px 8px; border-radius:999px;
+    }
+    .chev{
+      width:9px; height:9px;
+      border-right:2px solid var(--mut);
+      border-bottom:2px solid var(--mut);
+      transform: rotate(-45deg);
+      transition: transform .15s ease;
+      margin-right:2px;
+    }
+    details[open] .chev{ transform: rotate(45deg); }
+
+    /* 单品种卡片 */
+    .list{ padding:8px 8px 10px; }
+    .asset{
+      border:1px solid var(--bd);
+      border-radius:14px;
+      margin:8px 0;
+      overflow:hidden;
+      background: rgba(255,255,255,.02);
+    }
+    .assetHead{
+      padding:10px 10px;
+      display:flex; justify-content:space-between; align-items:center; gap:10px;
+      border-bottom:1px solid var(--bd);
+      font-size:12px;
+    }
+    .assetHead .name{ font-weight:700; }
+    .assetHead .sym{ color:var(--mut); font-variant-numeric: tabular-nums; }
+
+    .tv{ padding:6px 8px 10px; }
+
+    /* 指数市场状态条 */
+    .mktBar{
+      display:flex; align-items:center; justify-content:space-between; gap:8px;
+      padding:10px 10px;
+      border-top:1px solid var(--bd);
+      font-size:12px;
+      color:var(--mut);
+    }
+    .status{
+      display:inline-flex; align-items:center; gap:6px;
+      padding:4px 10px; border-radius:999px; border:1px solid var(--bd);
+      background: rgba(255,255,255,.05);
+      color: var(--tx);
+      font-variant-numeric: tabular-nums;
+    }
+    .status .dot{ background:var(--warn); }
+    .status.open .dot{ background:var(--good); }
+    .status.closed .dot{ background:var(--bad); }
+
+    .foot{
+      margin-top:12px;
+      color:var(--mut);
+      font-size:11px;
+      line-height:1.55;
+      padding:0 2px;
+    }
+
+    /* 编辑面板（纯前端 modal） */
+    .modalMask{
+      position:fixed; inset:0; background:rgba(0,0,0,.55);
+      display:none; align-items:flex-end; justify-content:center;
+      z-index:200;
+    }
+    .modal{
+      width:min(700px, 100%);
+      background:var(--card);
+      border:1px solid var(--bd);
+      border-radius:18px 18px 0 0;
+      box-shadow: var(--shadow);
+      padding:12px;
+    }
+    .modalTop{
+      display:flex; align-items:center; justify-content:space-between; gap:10px;
+      padding:6px 2px 10px;
+      border-bottom:1px solid var(--bd);
+    }
+    .modalTitle{ font-size:13px; font-weight:750; }
+    textarea{
+      width:100%;
+      margin-top:10px;
+      background: rgba(255,255,255,.03);
+      color: var(--tx);
+      border:1px solid var(--bd);
+      border-radius:12px;
+      padding:10px;
+      font-size:12px;
+      line-height:1.5;
+      min-height: 320px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      outline:none;
+    }
+    .row{
+      display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;
+    }
+    .hint{
+      margin-top:8px;
+      font-size:11px;
+      color: var(--mut);
+      line-height:1.55;
+    }
+  </style>
+</head>
+
+<body>
+<header>
+  <div class="toprow">
+    <h1>实时报价看板</h1>
+    <div class="actions">
+      <button onclick="location.reload()">刷新</button>
+      <button onclick="toggleAll(true)">全部展开</button>
+      <button onclick="toggleAll(false)">全部折叠</button>
+      <button onclick="openEditor()">编辑清单</button>
+      <button onclick="resetConfig()">恢复默认</button>
+    </div>
+  </div>
+
+  <div class="meta">
+    <span class="chip"><span class="dot"></span><span id="openedAt">本次打开：</span></span>
+    <span class="chip"><span class="dot"></span>自动刷新：每10分钟</span>
+    <span class="chip"><span class="dot"></span>以 TradingView 显示为准，接受数据源延迟</span>
+  </div>
+</header>
+
+<div class="wrap" id="app"></div>
+
+<!-- 编辑面板 -->
+<div class="modalMask" id="mask" onclick="closeEditor(event)">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modalTop">
+      <div class="modalTitle">自定义品种清单（JSON，保存到本机 localStorage）</div>
+      <button onclick="closeEditor()">关闭</button>
+    </div>
+    <textarea id="cfgText"></textarea>
+    <div class="row">
+      <button onclick="saveConfig()">保存并渲染</button>
+      <button onclick="prettyConfig()">格式化 JSON</button>
+      <button onclick="copyConfig()">复制到剪贴板</button>
+    </div>
+    <div class="hint">
+      说明：
+      <br/>1) groups/items 可随意增删；指数类若要显示“市场开盘状态”，在该 item 上设置 marketStatus: true。
+      <br/>2) marketCalendar 内可维护 holidays / earlyCloses / adHocClosures（临时休市）。
+      <br/>3) 本页使用 TradingView Single Ticker/Single Quote 组件来显示“价格 + 涨跌幅”。 [oai_citation:3‡tradingview.com](https://www.tradingview.com/widget-docs/widgets/tickers/single-ticker/?utm_source=chatgpt.com)
+    </div>
+  </div>
+</div>
+
+<script>
+/**
+ * =========================
+ * 默认配置（可在页面内修改并保存）
+ * =========================
+ * 关键点：
+ * - groups: 折叠分组
+ * - items: { name, symbol, marketStatus? }
+ * - marketCalendar:
+ *   - holidaysByYear: { "2026":[...], "2027":[...], ... }  // 交易所休市（含节假日）
+ *   - earlyClosesByYear: { "2026":[...], ... }            // 提前收盘（通常 13:00 ET）
+ *   - adHocClosures: [{date:"YYYY-MM-DD", reason:"..."}, ...] // 临时休市（你手工维护）
+ */
+const DEFAULT_CONFIG = {
+  version: 1,
+  refreshSeconds: 600,
+  timezone: "Asia/Shanghai",
+  marketCalendar: {
+    timeZone: "America/New_York",
+    regularOpen: "09:30",
+    regularClose: "16:00",
+    earlyClose: "13:00",
+    // 依据 NYSE 官方 Holidays & Trading Hours 与 Nasdaq Holiday Schedule（示例给出 2026-2028 主要休市）：
+    // - NYSE：2026-2028 节假日列表与部分提前收盘说明 [oai_citation:4‡纽约证券交易所](https://www.nyse.com/markets/hours-calendars)
+    // - Nasdaq：2026 节假日与提前收盘（11/27、12/24 1pm） [oai_citation:5‡纳斯达克](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule)
+    holidaysByYear: {
+      "2026": [
+        "2026-01-01","2026-01-19","2026-02-16","2026-04-03","2026-05-25","2026-06-19","2026-07-03","2026-09-07","2026-11-26","2026-12-25"
+      ],
+      "2027": [
+        "2027-01-01","2027-01-18","2027-02-15","2027-03-26","2027-05-31","2027-06-18","2027-07-05","2027-09-06","2027-11-25","2027-12-24"
+      ],
+      "2028": [
+        // NYSE 页面注明 2028-01-01 落在周六，不另行观察；其余按页面列示 [oai_citation:6‡纽约证券交易所](https://www.nyse.com/markets/hours-calendars)
+        "2028-01-17","2028-02-21","2028-04-14","2028-05-29","2028-06-19","2028-07-04","2028-09-04","2028-11-23","2028-12-25"
+      ]
+    },
+    earlyClosesByYear: {
+      "2026": ["2026-11-27","2026-12-24"],
+      "2027": ["2027-11-26"], // 2027-12-24 为 Christmas observed（已休市）
+      "2028": ["2028-07-03","2028-11-24","2028-12-24"]
+    },
+    // 临时休市：你可自行新增（示例为空）
+    adHocClosures: [
+      // { date: "2026-02-xx", reason: "临时休市原因" }
+    ]
+  },
+  groups: [
+    {
+      id: "metals",
+      title: "贵金属",
+      badge: "仅报价 + 涨跌幅",
+      open: true,
+      items: [
+        { name: "黄金现货（XAUUSD）", symbol: "OANDA:XAUUSD" }
+      ]
+    },
+    {
+      id: "crypto",
+      title: "加密资产",
+      badge: "BTC / ETH / DOGE",
+      open: true,
+      items: [
+        { name: "BTC", symbol: "BINANCE:BTCUSDT" },
+        { name: "ETH", symbol: "BINANCE:ETHUSDT" },
+        { name: "DOGE", symbol: "BINANCE:DOGEUSDT" }
+      ]
+    },
+    {
+      id: "index",
+      title: "指数",
+      badge: "含休市/提前收盘识别",
+      open: true,
+      items: [
+        { name: "纳指100（NDX）", symbol: "NASDAQ:NDX", marketStatus: true },
+        { name: "标普500（SPX）", symbol: "SP:SPX", marketStatus: true }
+      ]
+    }
+  ]
+};
+
+const LS_KEY = "market_board_config_v1";
+
+function loadConfig(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(!raw) return structuredClone(DEFAULT_CONFIG);
+    const obj = JSON.parse(raw);
+    return obj && typeof obj === "object" ? obj : structuredClone(DEFAULT_CONFIG);
+  }catch(e){
+    return structuredClone(DEFAULT_CONFIG);
+  }
+}
+
+function saveConfigToLS(cfg){
+  localStorage.setItem(LS_KEY, JSON.stringify(cfg));
+}
+
+function resetConfig(){
+  saveConfigToLS(structuredClone(DEFAULT_CONFIG));
+  render();
+}
+
+/* ====== 市场日历 / 开盘状态 ====== */
+
+function getETParts(now = new Date()){
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    hour12: false,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).formatToParts(now);
+  const o = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  const y = o.year;
+  const m = o.month;
+  const d = o.day;
+  return {
+    year: y,
+    month: m,
+    day: d,
+    dateISO: `${y}-${m}-${d}`,
+    weekday: o.weekday,   // Mon Tue...
+    hour: Number(o.hour),
+    minute: Number(o.minute)
+  };
+}
+
+function toMinutes(hhmm){
+  const [h,m] = hhmm.split(":").map(Number);
+  return h*60 + m;
+}
+
+function isWeekendET(et){
+  return et.weekday === "Sat" || et.weekday === "Sun";
+}
+
+function inList(dateISO, list){
+  return Array.isArray(list) && list.includes(dateISO);
+}
+
+function inAdHoc(dateISO, closures){
+  if(!Array.isArray(closures)) return null;
+  return closures.find(x => x && x.date === dateISO) || null;
+}
+
+function getMarketStatus(cfg, now = new Date()){
+  const et = getETParts(now);
+  const cal = cfg.marketCalendar || {};
+  const y = et.year;
+
+  const holidays = (cal.holidaysByYear && cal.holidaysByYear[y]) || [];
+  const earlyCloses = (cal.earlyClosesByYear && cal.earlyClosesByYear[y]) || [];
+  const adHoc = inAdHoc(et.dateISO, cal.adHocClosures);
+
+  if(isWeekendET(et)){
+    return { state: "weekend", label: "周末休市", detail: `ET ${et.dateISO}` };
+  }
+
+  if(adHoc){
+    return { state: "holiday", label: "临时休市", detail: adHoc.reason ? `ET ${et.dateISO} · ${adHoc.reason}` : `ET ${et.dateISO}` };
+  }
+
+  if(inList(et.dateISO, holidays)){
+    return { state: "holiday", label: "节假日休市", detail: `ET ${et.dateISO}` };
+  }
+
+  const openT = toMinutes(cal.regularOpen || "09:30");
+  const closeT = toMinutes(inList(et.dateISO, earlyCloses) ? (cal.earlyClose || "13:00") : (cal.regularClose || "16:00"));
+  const nowT = et.hour*60 + et.minute;
+
+  const earlyTag = inList(et.dateISO, earlyCloses) ? "（提前收盘日）" : "";
+
+  if(nowT >= openT && nowT < closeT){
+    return { state: "open", label: "开盘中", detail: `ET ${et.dateISO} ${earlyTag}`.trim() };
+  }
+
+  if(nowT < openT){
+    return { state: "pre", label: "未开盘", detail: `ET ${et.dateISO} 开盘 ${cal.regularOpen || "09:30"} ${earlyTag}`.trim() };
+  }
+
+  return { state: "closed", label: "已收盘", detail: `ET ${et.dateISO} 收盘 ${minutesToHHMM(closeT)} ${earlyTag}`.trim() };
+}
+
+function minutesToHHMM(mins){
+  const h = String(Math.floor(mins/60)).padStart(2,"0");
+  const m = String(mins%60).padStart(2,"0");
+  return `${h}:${m}`;
+}
+
+function findNextOpen(cfg, maxDays=20){
+  const cal = cfg.marketCalendar || {};
+  const now = new Date();
+  // 从“明天ET”开始找下一个非周末、非休市日
+  for(let i=0;i<maxDays;i++){
+    const d = new Date(now.getTime() + (i+1)*24*60*60*1000);
+    const et = getETParts(d);
+    const y = et.year;
+    const holidays = (cal.holidaysByYear && cal.holidaysByYear[y]) || [];
+    const adHoc = inAdHoc(et.dateISO, cal.adHocClosures);
+    if(isWeekendET(et)) continue;
+    if(adHoc) continue;
+    if(inList(et.dateISO, holidays)) continue;
+    return { dateISO: et.dateISO, open: cal.regularOpen || "09:30" };
+  }
+  return null;
+}
+
+/* ====== TradingView 小组件渲染 ====== */
+
+function createSingleQuoteWidget(symbol){
+  const container = document.createElement("div");
+  container.className = "tradingview-widget-container";
+  const w = document.createElement("div");
+  w.className = "tradingview-widget-container__widget";
+  container.appendChild(w);
+
+  const s = document.createElement("script");
+  s.type = "text/javascript";
+  s.async = true;
+  s.src = "https://s3.tradingview.com/external-embedding/embed-widget-single-quote.js";
+  s.text = JSON.stringify({
+    symbol,
+    width: "100%",
+    colorTheme: "dark",
+    isTransparent: true,
+    locale: "zh_CN"
+  });
+
+  container.appendChild(s);
+  return container;
+}
+
+/* ====== UI 渲染 ====== */
+
+let CFG = loadConfig();
+
+function render(){
+  CFG = loadConfig();
+  // 同步刷新周期
+  const sec = Number(CFG.refreshSeconds || 600);
+  // 与 meta refresh 一致：这里再加 JS 定时更稳
+  clearInterval(window.__refreshTimer);
+  window.__refreshTimer = setInterval(() => location.reload(), sec*1000);
+
+  document.getElementById("openedAt").textContent = "本次打开：" + new Date().toLocaleString();
+
+  const app = document.getElementById("app");
+  app.innerHTML = "";
+
+  // 生成分组
+  (CFG.groups || []).forEach(group => {
+    const details = document.createElement("details");
+    if(group.open) details.open = true;
+
+    const summary = document.createElement("summary");
+
+    const left = document.createElement("div");
+    left.className = "groupTitle";
+    const t = document.createElement("span");
+    t.textContent = group.title || "分组";
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = group.badge || "";
+    left.appendChild(t);
+    if(group.badge) left.appendChild(badge);
+
+    const chev = document.createElement("div");
+    chev.className = "chev";
+
+    summary.appendChild(left);
+    summary.appendChild(chev);
+
+    const list = document.createElement("div");
+    list.className = "list";
+
+    (group.items || []).forEach((item, idx) => {
+      const card = document.createElement("div");
+      card.className = "asset";
+
+      const head = document.createElement("div");
+      head.className = "assetHead";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = item.name || item.symbol || "—";
+      const sym = document.createElement("div");
+      sym.className = "sym";
+      sym.textContent = item.symbol || "—";
+      head.appendChild(name);
+      head.appendChild(sym);
+
+      const tv = document.createElement("div");
+      tv.className = "tv";
+      if(item.symbol){
+        tv.appendChild(createSingleQuoteWidget(item.symbol));
+      }else{
+        tv.textContent = "未配置 symbol";
+      }
+
+      card.appendChild(head);
+      card.appendChild(tv);
+
+      // 指数市场状态（仅对 marketStatus:true）
+      if(item.marketStatus){
+        const bar = document.createElement("div");
+        bar.className = "mktBar";
+
+        const leftTxt = document.createElement("span");
+        leftTxt.textContent = "市场状态（含休市/提前收盘识别）";
+
+        const st = document.createElement("span");
+        st.className = "status";
+        st.id = `mktStatus_${group.id}_${idx}`;
+
+        const dot = document.createElement("span");
+        dot.className = "dot";
+        const text = document.createElement("span");
+        text.textContent = "计算中";
+
+        st.appendChild(dot);
+        st.appendChild(text);
+
+        bar.appendChild(leftTxt);
+        bar.appendChild(st);
+
+        card.appendChild(bar);
+      }
+
+      list.appendChild(card);
+    });
+
+    // 分组脚注（指数组给更多说明）
+    if(group.id === "index"){
+      const foot = document.createElement("div");
+      foot.className = "foot";
+      const next = findNextOpen(CFG);
+      const nextTxt = next ? `下次常规开盘：ET ${next.dateISO} ${next.open}` : "下次开盘：未计算到（请补全日历年份）";
+      foot.innerHTML =
+        `开盘状态按“美东时间 + 交易所日历（节假日/提前收盘/临时休市）”判断；节假日与提前收盘默认参考 NYSE/Nasdaq 公布的日历（你可在配置中自行维护更多年份与临时休市）。<br/>${nextTxt}`;
+      list.appendChild(foot);
+    }
+
+    details.appendChild(summary);
+    details.appendChild(list);
+    app.appendChild(details);
+  });
+
+  // 底部全局说明
+  const globalFoot = document.createElement("div");
+  globalFoot.className = "foot";
+  globalFoot.textContent = "提示：本页仅展示报价与涨跌幅；以 TradingView 显示为准，接受数据源延迟。";
+  app.appendChild(globalFoot);
+
+  // 渲染指数状态（每分钟更新）
+  updateAllMarketStatuses();
+  clearInterval(window.__statusTimer);
+  window.__statusTimer = setInterval(updateAllMarketStatuses, 60000);
+}
+
+function updateAllMarketStatuses(){
+  const st = getMarketStatus(CFG);
+  const next = findNextOpen(CFG);
+
+  // 找到所有 status 元素并更新
+  document.querySelectorAll(".status[id^='mktStatus_']").forEach(el => {
+    el.classList.remove("open","closed");
+    const label = st.label;
+    const dot = el.querySelector(".dot");
+    const text = el.querySelector("span:last-child");
+
+    if(st.state === "open"){
+      el.classList.add("open");
+      dot.classList.add("good");
+      dot.classList.remove("bad");
+    }else if(st.state === "holiday" || st.state === "weekend" || st.state === "closed"){
+      el.classList.add("closed");
+      dot.classList.add("bad");
+      dot.classList.remove("good");
+    }else{
+      dot.classList.remove("good","bad");
+    }
+
+    // 状态文字带一点细节：若休市/收盘，补上下次开盘
+    let extra = "";
+    if(st.state !== "open" && next){
+      extra = ` · 下次 ET ${next.dateISO} ${next.open}`;
+    }
+    text.textContent = `${label}${extra}`;
+    el.title = st.detail || "";
+  });
+}
+
+/* ====== 交互：展开/折叠、编辑配置 ====== */
+
+function toggleAll(open){
+  document.querySelectorAll("details").forEach(d => d.open = open);
+}
+
+function openEditor(){
+  const mask = document.getElementById("mask");
+  const ta = document.getElementById("cfgText");
+  ta.value = JSON.stringify(loadConfig(), null, 2);
+  mask.style.display = "flex";
+}
+
+function closeEditor(evt){
+  // 点击遮罩关闭；点内容不关闭
+  const mask = document.getElementById("mask");
+  if(!evt || evt.target === mask){
+    mask.style.display = "none";
+  }
+}
+
+function prettyConfig(){
+  const ta = document.getElementById("cfgText");
+  try{
+    const obj = JSON.parse(ta.value);
+    ta.value = JSON.stringify(obj, null, 2);
+  }catch(e){
+    alert("JSON 解析失败：请检查逗号/引号/括号是否正确。");
+  }
+}
+
+function saveConfig(){
+  const ta = document.getElementById("cfgText");
+  try{
+    const obj = JSON.parse(ta.value);
+
+    // 最小校验
+    if(!obj || typeof obj !== "object") throw new Error("配置不是对象");
+    if(!Array.isArray(obj.groups)) throw new Error("groups 必须是数组");
+    if(!obj.marketCalendar) obj.marketCalendar = structuredClone(DEFAULT_CONFIG.marketCalendar);
+
+    saveConfigToLS(obj);
+    closeEditor();
+    render();
+  }catch(e){
+    alert("保存失败：" + (e.message || "JSON 无效"));
+  }
+}
+
+async function copyConfig(){
+  const ta = document.getElementById("cfgText");
+  try{
+    await navigator.clipboard.writeText(ta.value);
+    alert("已复制到剪贴板。");
+  }catch(e){
+    alert("复制失败：浏览器可能不允许剪贴板写入。");
+  }
+}
+
+// 初始化：刷新周期与 meta refresh 一致
+(function init(){
+  render();
+})();
+</script>
+</body>
+</html>
